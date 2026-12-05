@@ -1,4 +1,5 @@
-import type { DetectInput, DetectOptions, DetectResult, ModuleDetectorPreset } from '../types.ts'
+import type { DetectInput, DetectOptions, DetectResult, ModuleDetectorPreset, NuxtRouteTable } from '../types.ts'
+import type { HtmlScanResult } from './html.ts'
 import { defu } from 'defu'
 import { fetchTargetScriptText, fetchTargetText } from '../request.ts'
 import { createDetectCacheArtifact, createDetectCacheKey, readDetectCacheArtifact } from './cache.ts'
@@ -7,6 +8,7 @@ import { scanHeaders } from './headers.ts'
 import { analyzeHosting } from './hosting.ts'
 import { scanHtml } from './html.ts'
 import { scanJs } from './js.ts'
+import { scanRoutes } from './routes.ts'
 import { createDetectionEvidence, NUXT_CONFIDENCE_THRESHOLD, signalConfidence } from './signals.ts'
 
 const HTTP_URL_RE = /^https?:\/\//i
@@ -77,9 +79,46 @@ function isModulePreload(rel: string | undefined) {
   return !!rel && rel.split(WHITESPACE_RE).includes('modulepreload')
 }
 
+function parseUrl(value: string): URL | null {
+  try {
+    return new URL(value)
+  }
+  catch {
+    return null
+  }
+}
+
+/**
+ * The entry an import map names. Nuxt's `entryImportMap` build loads
+ * `#entry` from an inline module script, so the page has no module `src`.
+ */
+function importMapEntries(scripts: HtmlScanResult['scripts'], pageUrl: string): string[] {
+  const entries: string[] = []
+  for (const script of scripts) {
+    if (script.type !== 'importmap' || !script.innerHTML)
+      continue
+    try {
+      const entry = (JSON.parse(script.innerHTML) as { imports?: Record<string, unknown> }).imports?.['#entry']
+      if (typeof entry === 'string') {
+        try {
+          entries.push(new URL(entry, pageUrl).toString())
+        }
+        catch {
+          // Ignore invalid URL in import map.
+        }
+      }
+    }
+    catch {
+      // Not JSON: the browser ignores such a map too.
+    }
+  }
+  return entries
+}
+
 export async function detectNuxt(input: DetectInput, detectOptions: DetectOptions = {}): Promise<DetectResult> {
   const options = defu(detectOptions, {
     scanJs: true,
+    scanRoutes: true,
     probeEndpoints: true,
     hosting: true,
     domainAge: false,
@@ -132,6 +171,7 @@ export async function detectNuxt(input: DetectInput, detectOptions: DetectOption
         signals: [],
       },
       hosting: null,
+      routes: null,
       cache: cacheKey
         ? {
             key: cacheKey,
@@ -156,22 +196,50 @@ export async function detectNuxt(input: DetectInput, detectOptions: DetectOption
     errors.push(...endpointScan.errors)
   }
 
+  let routes: NuxtRouteTable | null = null
+
   if (options.scanJs && (finalUrl || url)) {
-    // The Nuxt version getter lives in the entry chunk or one of its modulepreload
-    // siblings, so scan entry scripts first, then preloads, and stop once both versions are known.
-    const isOwnScript = (src: string | undefined): src is string => !!src && (src.includes('/_nuxt/') || src.startsWith(finalUrl || url!))
+    // The Nuxt version getter and compiled route table live in the entry chunk
+    // (or import-map `#entry`) or one of its modulepreload siblings. Scan
+    // `/_nuxt/` chunks first, then same-origin scripts, stopping once every
+    // requested signal is settled.
+    const pageUrl = (finalUrl || url)!
+    const pageOrigin = parseUrl(pageUrl)?.origin
+    const isOwnScript = (src: string | undefined): src is string => {
+      if (!src)
+        return false
+      if (src.includes('/_nuxt/'))
+        return true
+      const parsed = parseUrl(src)
+      return (pageOrigin !== undefined && parsed?.origin === pageOrigin) || src.startsWith(pageUrl)
+    }
     const scriptUrls = Array.from(new Set([
+      ...importMapEntries(htmlScan.scripts, pageUrl),
       ...htmlScan.scripts.map(script => script.src),
       ...htmlScan.links.filter(link => isModulePreload(link.rel)).map(link => link.href),
-    ].filter(isOwnScript))).slice(0, options.maxJsRequests)
+    ].filter(isOwnScript)))
+      .map((src, index) => ({ src, index, rank: src.includes('/_nuxt/') ? 0 : 1 }))
+      .sort((a, b) => a.rank - b.rank || a.index - b.index)
+      .slice(0, options.maxJsRequests)
+      .map(({ src }) => src)
 
     for (const scriptUrl of scriptUrls) {
       try {
         const js = await fetchTargetScriptText(scriptUrl, options)
         const jsScan = scanJs(js, { heuristicBytes: options.maxJsBytes, moduleDetectors })
         evidence.merge(jsScan)
+        if (options.scanRoutes && !routes) {
+          const routeScan = await scanRoutes(js)
+          if (routeScan._tag === 'found') {
+            routes = {
+              baseUrl: htmlScan.baseUrl,
+              ...routeScan.table,
+            }
+          }
+        }
         const packages = evidence.packages
-        if (packages.some(pkg => pkg.name === 'nuxt' && pkg.version) && packages.some(pkg => pkg.name === 'vue' && pkg.version))
+        const hasVersions = packages.some(pkg => pkg.name === 'nuxt' && pkg.version) && packages.some(pkg => pkg.name === 'vue' && pkg.version)
+        if (hasVersions && (!options.scanRoutes || routes !== null))
           break
       }
       catch (error) {
@@ -183,6 +251,7 @@ export async function detectNuxt(input: DetectInput, detectOptions: DetectOption
   for (const detectorPreset of moduleDetectors) {
     detectorPreset.inferModules?.({
       modules: evidence.modules,
+      routes,
       emitModule: evidence.emitModule,
     })
   }
@@ -207,6 +276,7 @@ export async function detectNuxt(input: DetectInput, detectOptions: DetectOption
     title: htmlScan.title,
     rendering: htmlScan.rendering,
     hosting: hosting.hosting,
+    routes,
     cache: cacheKey
       ? {
           key: cacheKey,

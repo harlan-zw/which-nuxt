@@ -72,6 +72,7 @@
     "prepack": "pnpm run build"
   },
   "dependencies": {
+    "acorn": "catalog:",
     "citty": "catalog:",
     "consola": "catalog:",
     "defu": "catalog:",

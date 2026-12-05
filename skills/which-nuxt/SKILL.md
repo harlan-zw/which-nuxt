@@ -15,8 +15,8 @@ description: Detects the Nuxt, Vue and Nuxt module versions a public site runs a
 
 ## Automatic behaviour
 
-- By default, `detectNuxt(url)` sends up to 21 requests to the target: the page, 16 endpoint probes in parallel (`/_payload.json`, `/robots.txt`, `/sitemap.xml`, module `debug.json` routes and more), then up to 4 `/_nuxt/` chunks one at a time.
-  `probeEndpoints: false` and `scanJs: false` (CLI `--no-endpoints`, `--no-js`) remove them. Hosting reads the page headers and sends nothing, unless `domainAge: true` (CLI `--age`) adds one RDAP lookup.
+- By default, `detectNuxt(url)` sends up to 21 requests to the target: the page, 16 endpoint probes in parallel (`/_payload.json`, `/robots.txt`, `/sitemap.xml`, module `debug.json` routes and more), then up to 4 `/_nuxt/` chunks one at a time (including `<script type="importmap">` `#entry` targets).
+  `probeEndpoints: false` and `scanJs: false` (CLI `--no-endpoints`, `--no-js`) remove them. `scanRoutes: false` (CLI `--no-routes`) skips AST extraction of the compiled vue-router route table and i18n locale layout from those chunks. Hosting reads the page headers and sends nothing, unless `domainAge: true` (CLI `--age`) adds one RDAP lookup.
 - `checkAdvisories()` sends one GitHub API request per package with an exact version or an inferred version range. Module versions read from `debug.json` routes count too, so one scan can cost 5 or more requests.
 - `timeout` on `detectNuxt` (default `8000` ms) limits each request, not the whole scan. `checkAdvisories` takes its own `timeout` (default `10000` ms).
 - Each request sends `User-Agent: which-nuxt/<version> (+https://github.com/harlan-zw/which-nuxt)`. `userAgent` on `detectNuxt` replaces it for the target and RDAP. `checkAdvisories` takes its own `userAgent`.
@@ -80,7 +80,7 @@ const detected = await detectNuxt(
 console.log(detected.isNuxt, detected.modules.map(module => module.packageName), detected.hosting?.provider)
 ```
 
-`scanHtml` and `scanJs` from `which-nuxt/scanners` never fetch. They return `signals`, `packages` and `modules`, with no `isNuxt` verdict.
+`scanHtml`, `scanJs` and `scanRoutes` from `which-nuxt/scanners` never fetch. `scanHtml` and `scanJs` return `signals`, `packages` and `modules`, with no `isNuxt` verdict; `scanRoutes` parses the compiled vue-router route table and inferred `@nuxtjs/i18n` locale config from a JS chunk.
 
 ### Cache results
 

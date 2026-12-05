@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { probeNuxtEndpoints } from '../../src/detect/endpoints.ts'
 import { scanHeaders } from '../../src/detect/headers.ts'
-import { scanHtml } from '../../src/detect/html.ts'
+import { readNuxtBaseUrl, scanHtml } from '../../src/detect/html.ts'
 import { scanJs } from '../../src/detect/js.ts'
 import { communityNuxtModuleDetectors } from '../../src/modules/community.ts'
 import { officialNuxtModuleDetectors } from '../../src/modules/official.ts'
@@ -98,6 +98,22 @@ describe('scanHtml', () => {
     expect(vuetify.modules.find(module => module.packageName === 'vuetify-nuxt-module')?.certainty).toBe('inferred')
     expect(nuxtUi.modules.find(module => module.packageName === '@nuxt/ui')?.certainty).toBe('confirmed')
     expect(ogImage.modules.map(module => module.packageName)).toContain('nuxt-og-image')
+  })
+
+  it('extracts app baseURL from Nuxt runtime config in HTML', () => {
+    const withBase = scanHtml(
+      '<div id="__nuxt"></div><script>window.__NUXT__={};window.__NUXT__.config={public:{app:{baseURL:"/ignored"}},app:{baseURL:"/docs/",buildAssetsDir:"/_nuxt/"}}</script>',
+      'https://example.com/docs/',
+    )
+    const defaultBase = scanHtml(
+      '<div id="__nuxt"></div><script>window.__NUXT__={};window.__NUXT__.config={public:{},app:{buildAssetsDir:"/_nuxt/"}}</script>',
+      'https://example.com/',
+    )
+    const multiApp = readNuxtBaseUrl('<script>window.__NUXT__["a"]={config:{public:{},app:{baseURL:"/app"}}}</script>')
+
+    expect(withBase.baseUrl).toBe('/docs/')
+    expect(defaultBase.baseUrl).toBe('/')
+    expect(multiApp).toBe('/app')
   })
 
   it('does not infer @nuxtjs/i18n from generic hreflang alternates', () => {
@@ -300,12 +316,16 @@ describe('scanHeaders', () => {
 })
 
 describe('which-nuxt/scanners entry', () => {
-  it('reads the Nuxt version from bodies a caller already fetched', async () => {
+  it('reads the Nuxt version and route table from bodies a caller already fetched', async () => {
     const scanners = await import('../../src/scanners.ts')
     const page = scanners.scanHtml('<div id="__nuxt"></div><script type="application/json" id="__NUXT_DATA__" data-ssr="true">[]</script>', 'https://example.com/')
     const entry = scanners.scanJs('nuxtApp={versions:{get nuxt(){return`4.5.2`}}};defineNuxtPlugin(()=>{})')
+    const routes = await scanners.scanRoutes('const R=[{name:`index`,path:`/`,component:()=>import(`./index.js`)}];')
 
     expect(page.signals.map(signal => signal.name)).toContain('html:nuxt-data')
     expect(entry.packages.find(pkg => pkg.name === 'nuxt')?.version).toBe('4.5.2')
+    expect(routes._tag).toBe('found')
+    if (routes._tag === 'found')
+      expect(routes.table.templates).toEqual([{ name: 'index', path: '/', kind: 'static', params: [] }])
   })
 })

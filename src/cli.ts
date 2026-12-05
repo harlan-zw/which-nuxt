@@ -88,6 +88,11 @@ export const main = defineCommand({
       description: 'Fetch and scan Nuxt JavaScript chunks.',
       default: true,
     },
+    'routes': {
+      type: 'boolean',
+      description: 'Extract compiled vue-router routes and i18n locales from JavaScript chunks.',
+      default: true,
+    },
     'endpoints': {
       type: 'boolean',
       description: 'Probe Nuxt endpoints.',
@@ -137,6 +142,7 @@ export const main = defineCommand({
 
     const detected = await detectNuxt(args.target, {
       scanJs: args.js,
+      scanRoutes: args.routes,
       probeEndpoints: args.endpoints,
       hosting: args.hosting,
       domainAge: args.age,
@@ -189,6 +195,36 @@ export const main = defineCommand({
       consola.info(`Hosting: ${provider} (confidence ${detected.hosting.confidence})`)
       if (detected.hosting.domainAge?.createdAt)
         consola.info(`Domain: ${detected.hosting.domainAge.domain}, created ${detected.hosting.domainAge.createdAt}`)
+    }
+
+    if (detected.routes) {
+      const counts = { static: 0, dynamic: 0, catchAll: 0, stub: 0 }
+      for (const template of detected.routes.templates) {
+        if (template.kind === 'static')
+          counts.static++
+        else if (template.kind === 'dynamic')
+          counts.dynamic++
+        else if (template.kind === 'catch-all')
+          counts.catchAll++
+        else
+          counts.stub++
+      }
+      const breakdown = [
+        counts.static ? `${counts.static} static` : null,
+        counts.dynamic ? `${counts.dynamic} dynamic` : null,
+        counts.catchAll ? `${counts.catchAll} catch-all` : null,
+        counts.stub ? `${counts.stub} stub` : null,
+      ].filter(Boolean).join(', ')
+      const truncated = detected.routes.truncated ? ', truncated' : ''
+      consola.info(`Routes: ${detected.routes.templates.length}${breakdown ? ` (${breakdown}${truncated})` : ''}`)
+      if (detected.routes.locales) {
+        const { codes, defaultLocale, strategy } = detected.routes.locales
+        const details = [
+          defaultLocale ? `default ${defaultLocale}` : null,
+          `strategy ${strategy}`,
+        ].filter(Boolean).join(', ')
+        consola.info(`i18n: ${codes.join(', ')} (${details})`)
+      }
     }
 
     if (advisories) {

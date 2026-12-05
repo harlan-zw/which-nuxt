@@ -116,4 +116,25 @@ describe('whichnuxt CLI failure and exit codes', () => {
     expect(process.exitCode).toBe(2)
     expect(output.warn).toHaveBeenCalledWith('Some scan steps failed:')
   })
+
+  it('prints extracted routes and i18n summary and supports --no-routes', async () => {
+    const output = mockConsola()
+    const html = '<div id="__nuxt"></div><script type="module" src="/_nuxt/entry.js"></script>'
+    const chunk = 'nuxtApp={versions:{get nuxt(){return`4.7.0`}}};const R=[{name:"index___fr",path:"/",component:()=>import("./i.js")},{name:"index___en",path:"/en",component:()=>import("./i.js")},{name:"posts-id___fr",path:"/posts/:id()",component:()=>import("./p.js")},{name:"posts-id___en",path:"/en/posts/:id()",component:()=>import("./p.js")}];'
+    vi.stubGlobal('fetch', vi.fn(async (input: Parameters<typeof fetch>[0]) => {
+      const url = String(input)
+      if (url.endsWith('/_nuxt/entry.js'))
+        return new Response(chunk, { headers: { 'content-type': 'application/javascript' } })
+      return new Response(html, { headers: { 'content-type': 'text/html' } })
+    }))
+
+    await runCommand(main, { rawArgs: ['https://example.com/', '--no-endpoints', '--no-hosting', '--no-advisories'] })
+
+    expect(output.info).toHaveBeenCalledWith('Routes: 2 (1 static, 1 dynamic)')
+    expect(output.info).toHaveBeenCalledWith('i18n: en, fr (default fr, strategy prefix_except_default)')
+
+    output.info.mockClear()
+    await runCommand(main, { rawArgs: ['https://example.com/', '--no-endpoints', '--no-hosting', '--no-advisories', '--no-routes'] })
+    expect(output.info).not.toHaveBeenCalledWith(expect.stringContaining('Routes:'))
+  })
 })

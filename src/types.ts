@@ -17,6 +17,7 @@ export interface DetectOptions {
   userAgent?: string
   timeout?: number
   scanJs?: boolean
+  scanRoutes?: boolean
   probeEndpoints?: boolean
   maxJsRequests?: number
   maxJsBytes?: number
@@ -125,6 +126,7 @@ export interface ModuleEndpointProbe {
 
 export interface ModuleInferContext {
   modules: DetectedModule[]
+  routes?: NuxtRouteTable | null
   emitModule: (module: DetectedModule) => void
 }
 
@@ -141,6 +143,79 @@ export interface ModuleDetectorPreset {
   inferModules?: ModuleInferDetector
 }
 
+/** How a dynamic segment matches, read from vue-router's path syntax. */
+export type RouteParamKind
+  = | 'plain'
+  /** `:id?`: the segment may be absent. */
+    | 'optional'
+  /** `:id+` or `:id*`: one segment or more (`*` also allows none). */
+    | 'repeatable'
+  /** `:slug(.*)*`: the rest of the path, Nuxt's `[...slug].vue`. */
+    | 'catch-all'
+
+export interface RouteParam {
+  name: string
+  kind: RouteParamKind
+  /** A custom pattern, kept as text. Never compiled. */
+  regex?: string
+}
+
+export type RouteTemplateKind = 'static' | 'dynamic' | 'catch-all' | 'stub'
+
+export interface RouteTemplate {
+  /** The route name without its locale suffix. Null for an unnamed record. */
+  name: string | null
+  /** The vue-router path with any locale prefix removed, nested children joined to their parent. */
+  path: string
+  kind: RouteTemplateKind
+  params: RouteParam[]
+  /** Locale code to the path served for that locale, when the table is localised. */
+  localePaths?: Record<string, string>
+  aliases?: string[]
+  /** A stub's literal redirect target, or null when the target is computed at runtime. */
+  redirect?: string | null
+}
+
+/**
+ * How `@nuxtjs/i18n` lays locales out, as far as the table proves it.
+ * `per-domain`: every locale serves the same paths. `unknown`: the copies do
+ * not name one default locale, such as `multiDomainLocales`, or several
+ * locales serving different unprefixed paths.
+ */
+export type RouteTableLocaleStrategy = 'prefix' | 'prefix_except_default' | 'prefix_and_default' | 'per-domain' | 'unknown'
+
+export interface RouteTableLocales {
+  codes: string[]
+  defaultLocale: string | null
+  strategy: RouteTableLocaleStrategy
+}
+
+export interface NuxtRouteTable {
+  /** The app `baseURL` the routes sit under, when read from HTML. Null reads as `/`. */
+  baseUrl?: string | null
+  templates: RouteTemplate[]
+  /**
+   * Null when no route name carries a locale suffix: no route-level locales.
+   * That does not mean the site has no i18n (`no_prefix` adds no suffix).
+   */
+  locales: RouteTableLocales | null
+  /** Records read from the table, nested ones included. */
+  recordCount: number
+  /** A cap stopped the read: some records or templates are missing. */
+  truncated: boolean
+}
+
+export type NuxtRouteTableScan
+  = | { _tag: 'found', table: NuxtRouteTable }
+  /** No route table in the chunk. */
+    | { _tag: 'none' }
+  /** A candidate ran past the parse window. */
+    | { _tag: 'too-large' }
+  /** A candidate did not parse, or the chunk ran out of parse budget first. */
+    | { _tag: 'unparseable' }
+  /** This reader failed, which says nothing about the chunk. */
+    | { _tag: 'reader-error' }
+
 export interface DetectResult {
   isNuxt: boolean
   confidence: number
@@ -152,6 +227,7 @@ export interface DetectResult {
   title: string | null
   rendering: RenderingResult
   hosting: HostingResult | null
+  routes: NuxtRouteTable | null
   cache: DetectCacheState | null
   incomplete: boolean
   errors: string[]
@@ -164,7 +240,7 @@ export interface DetectCacheState {
 }
 
 export interface DetectCacheArtifact {
-  version: 2
+  version: 3
   createdAt: number
   result: DetectResult
 }
