@@ -10,6 +10,9 @@ const WINDOW_NUXT_RE = /\bwindow\.__NUXT__\b/
 const SERVER_RENDERED_TRUE_RE = /\bserverRendered["']?\s*[:=]\s*true\b/
 const SERVER_RENDERED_FALSE_RE = /\bserverRendered["']?\s*[:=]\s*false\b/
 const PRERENDERED_AT_RE = /\bprerenderedAt\b/
+// `window.__NUXT__.config=` for one app, `window.__NUXT__["<id>"]={config:` for multi-app.
+const CONFIG_MARKERS = ['window.__NUXT__.config=', '={config:']
+const APP_BASE_URL_RE = /\bbaseURL:("(?:[^"\\]|\\.)*"|[\w$]+)/
 
 type HtmlResource = ModuleHtmlResource
 
@@ -20,6 +23,7 @@ export interface HtmlScanResult {
   scripts: HtmlResource[]
   links: HtmlResource[]
   title: string | null
+  baseUrl: string | null
   rendering: RenderingResult
 }
 
@@ -89,6 +93,39 @@ function endpointFrom(baseUrl: string | null, path: string) {
 
   try {
     return joinURL(new URL(baseUrl).origin, withLeadingSlash(path))
+  }
+  catch {
+    return null
+  }
+}
+
+/**
+ * The app `baseURL` the page's router sits under: `/` when the config omits
+ * it, null when the page carries no app config or a value this reader cannot trust.
+ */
+export function readNuxtBaseUrl(html: string): string | null {
+  let start = -1
+  for (const marker of CONFIG_MARKERS) {
+    start = html.indexOf(marker)
+    if (start !== -1)
+      break
+  }
+  if (start === -1)
+    return null
+  const end = html.indexOf('</script>', start)
+  const config = html.slice(start, end === -1 ? undefined : end)
+  // Nuxt renders `{public, app}`, so everything after the last `app:{` is the
+  // app config, even when the public config holds an `app` key of its own.
+  const appOpen = config.lastIndexOf('app:{')
+  if (appOpen === -1)
+    return null
+  const raw = config.slice(appOpen).match(APP_BASE_URL_RE)?.[1]
+  if (raw === undefined)
+    return '/'
+  if (!raw.startsWith('"'))
+    return null
+  try {
+    return JSON.parse(raw) as string
   }
   catch {
     return null
@@ -270,6 +307,7 @@ export function scanHtml(html: string, baseUrl: string | null, options: HtmlScan
     scripts,
     links,
     title,
+    baseUrl: readNuxtBaseUrl(html),
     rendering: resolveRendering(renderingSignals),
   }
 }

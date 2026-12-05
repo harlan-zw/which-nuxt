@@ -10,7 +10,7 @@
 - **Certainty**: How sure a module match is: `confirmed`, `inferred` or `possible`. Distinct from **confidence**, the numeric score on a signal or result.
 - **Request module**: The internal network interface that owns fetch injection, timeout, abort, and cleanup semantics before callers parse target-site, RDAP, or GitHub responses.
 - **Advisory package target**: The normalized package input used by advisory matching, either an exact semver version or an inferred version range.
-- **Scanner interface**: A focused detection interface such as `scanHtml`, `scanJs`, `scanHeaders`, or `probeNuxtEndpoints`. Scanner-specific tests should prefer these over the public `detectNuxt` orchestration interface.
+- **Scanner interface**: A focused detection interface such as `scanHtml`, `scanJs`, `scanRoutes`, `scanHeaders`, or `probeNuxtEndpoints`. Scanner-specific tests should prefer these over the public `detectNuxt` orchestration interface.
 
 ## Map
 
@@ -18,6 +18,6 @@
 | --- | --- | --- | --- | --- |
 | Detector module | `src/modules/define.ts` | internal | module presets | "module mapping" |
 | Detector preset | `which-nuxt/modules*` | published subpath | `detectNuxt`, scanners | "preset" |
-| Scanner interface | `which-nuxt/scanners` | published subpath (`scanHtml`, `scanJs`) | crawlers | "scanner" |
+| Scanner interface | `which-nuxt/scanners` | published subpath (`scanHtml`, `scanJs`, `scanRoutes`) | crawlers | "scanner" |
 | Certainty | `DetectedModule['certainty']` | published type | CLI, JSON output | "certainty" |
 | Advisory package target | `src/advisories/match.ts` | internal | `checkAdvisories` | "detected version" or "inferred range" |

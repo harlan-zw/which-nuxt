@@ -1,7 +1,7 @@
 import type { DetectCacheArtifact, DetectInput, DetectOptions, DetectResult } from '../types.ts'
 import { hash } from 'ohash'
 
-const CACHE_ARTIFACT_VERSION = 2
+const CACHE_ARTIFACT_VERSION = 3
 
 function inputFingerprint(input: DetectInput, options: DetectOptions) {
   if (options.cacheKey)
@@ -38,6 +38,7 @@ export function createDetectCacheKey(input: DetectInput, options: DetectOptions)
     options: {
       url: options.url,
       scanJs: options.scanJs,
+      scanRoutes: options.scanRoutes,
       probeEndpoints: options.probeEndpoints,
       maxJsRequests: options.maxJsRequests,
       maxJsBytes: options.maxJsBytes,

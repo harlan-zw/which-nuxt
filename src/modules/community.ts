@@ -430,6 +430,17 @@ export const nuxtI18nModuleDetector = defineModuleDetector(NuxtI18n, {
       }
     },
   ],
+  inferModules: ({ routes, emitModule }) => {
+    if (routes?.locales?.codes.length) {
+      emitModule(detectedModule(NuxtI18n, {
+        version: null,
+        certainty: 'confirmed',
+        confidence: 9,
+        source: 'js',
+        signals: ['js:nuxt-i18n-route-table'],
+      }))
+    }
+  },
 })
 
 export const nuxtSecurityModuleDetector = defineModuleDetector(NuxtSecurity, {

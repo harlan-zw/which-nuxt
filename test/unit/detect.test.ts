@@ -72,6 +72,7 @@ describe('detectNuxt', () => {
       url: 'https://example.com/',
     }, {
       probeEndpoints: false,
+      scanRoutes: false,
       fetch: async (input) => {
         const url = String(input)
         fetched.push(url)
@@ -121,6 +122,7 @@ describe('detectNuxt', () => {
       url: 'https://example.com/',
     }, {
       probeEndpoints: false,
+      scanRoutes: false,
       fetch: async (input) => {
         const url = String(input)
         return new Response(url.endsWith('/_nuxt/app.js') ? js : '', {
@@ -334,5 +336,87 @@ describe('detectNuxt', () => {
     expect(second.incomplete).toBe(false)
     expect(second.cache?.hit).toBe(false)
     expect(chunkCalls).toBe(2)
+  })
+
+  it('extracts vue-router routes and i18n locales from chunks and confirms @nuxtjs/i18n', async () => {
+    const fetched: string[] = []
+    const versionChunk = 'var Fs=`3.5.46`;const a={_uid:u++,_component:e,version:Fs};nuxtApp={versions:{get nuxt(){return`4.7.0`},get vue(){return e.version}}};defineNuxtPlugin(()=>{})'
+    const routeChunk = 'const R=['
+      + '{name:"index___fr",path:"/",component:()=>import("./index.js")},'
+      + '{name:"index___en",path:"/en",component:()=>import("./index.js")},'
+      + '{name:"about___fr",path:"/a-propos",component:()=>import("./about.js")},'
+      + '{name:"about___en",path:"/en/about",component:()=>import("./about.js")}'
+      + '];'
+
+    const result = await detectNuxt({
+      html: `<div id="__nuxt"></div>
+        <script type="module" src="/_nuxt/entry.js"></script>
+        <link rel="modulepreload" as="script" crossorigin href="/_nuxt/routes.js">
+        <link rel="modulepreload" as="script" crossorigin href="/_nuxt/unused.js">
+        <script>window.__NUXT__={};window.__NUXT__.config={public:{},app:{baseURL:"/shop/"}}</script>`,
+      url: 'https://example.com/shop/',
+    }, {
+      probeEndpoints: false,
+      hosting: false,
+      fetch: async (input) => {
+        const url = String(input)
+        fetched.push(url)
+        const body = url.endsWith('/_nuxt/entry.js')
+          ? versionChunk
+          : url.endsWith('/_nuxt/routes.js')
+            ? routeChunk
+            : ''
+        return new Response(body, { headers: { 'content-type': 'application/javascript' } })
+      },
+    })
+
+    expect(fetched).toEqual([
+      'https://example.com/_nuxt/entry.js',
+      'https://example.com/_nuxt/routes.js',
+    ])
+    expect(result.routes).toMatchObject({
+      baseUrl: '/shop/',
+      recordCount: 4,
+      truncated: false,
+      locales: {
+        codes: ['en', 'fr'],
+        defaultLocale: 'fr',
+        strategy: 'prefix_except_default',
+      },
+    })
+    expect(result.routes?.templates.map(template => [template.name, template.path, template.localePaths])).toEqual([
+      ['index', '/', { en: '/en', fr: '/' }],
+      ['about', '/a-propos', { en: '/en/about', fr: '/a-propos' }],
+    ])
+    const i18n = result.modules.find(module => module.packageName === '@nuxtjs/i18n')
+    expect(i18n?.certainty).toBe('confirmed')
+    expect(i18n?.signals).toContain('js:nuxt-i18n-route-table')
+  })
+
+  it('finds entry chunks declared in an importmap and respects scanRoutes: false and moduleDetectors', async () => {
+    const html = `<!doctype html><html><head>
+      <script type="importmap">{"imports":{"#entry":"/_nuxt/entry-map.js"}}</script>
+      </head><body><div id="__nuxt"></div><script type="module">import("#entry")</script></body></html>`
+    const chunk = 'nuxtApp={versions:{get nuxt(){return`4.6.0`}}};const R=[{name:"index___en",path:"/en",component:()=>import("./index.js")},{name:"index___fr",path:"/fr",component:()=>import("./index.js")}];'
+    const fetchMock: typeof fetch = async () => new Response(chunk, { headers: { 'content-type': 'application/javascript' } })
+
+    const officialOnly = await detectNuxt({ html, url: 'https://example.com/' }, {
+      probeEndpoints: false,
+      hosting: false,
+      moduleDetectors: officialNuxtModuleDetectors,
+      fetch: fetchMock,
+    })
+    expect(officialOnly.packages.find(pkg => pkg.name === 'nuxt')?.version).toBe('4.6.0')
+    expect(officialOnly.routes?.locales).toEqual({ codes: ['en', 'fr'], defaultLocale: null, strategy: 'prefix' })
+    expect(officialOnly.modules.find(module => module.packageName === '@nuxtjs/i18n')).toBeUndefined()
+
+    const noRoutes = await detectNuxt({ html, url: 'https://example.com/' }, {
+      probeEndpoints: false,
+      hosting: false,
+      scanRoutes: false,
+      fetch: fetchMock,
+    })
+    expect(noRoutes.routes).toBeNull()
+    expect(noRoutes.modules.find(module => module.packageName === '@nuxtjs/i18n')).toBeUndefined()
   })
 })

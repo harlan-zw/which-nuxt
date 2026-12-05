@@ -31,6 +31,7 @@
 - 🔍 **Versions from a URL**: See the exact Nuxt version a site runs, and the Vue version when a bundled chunk exposes it, with no access to its code.
 - 🛡️ **Advisory check**: Find out which GitHub security advisories affect those versions. An inferred version range gives a possible match, not a confirmed one.
 - 🧩 **20 Nuxt modules**: Spot Nuxt UI, Nuxt Content, i18n, the Nuxt SEO modules and more. Each match says how sure it is.
+- 🗺️ **Routes & i18n**: Extract the compiled vue-router route table (static, dynamic, catch-all and redirect routes) and infer `@nuxtjs/i18n` locale codes, default locale and routing strategy from bundled entry chunks.
 - 🌐 **Hosting and domain age**: Learn which platform serves the site and, if you ask, how old its domain is.
 - 🕷️ **Built for crawlers**: Already have the HTML? Scan it with no extra requests, and load only the module presets you use.
 
@@ -64,11 +65,12 @@ which-nuxt https://nuxt.com --age --github-token "$GITHUB_TOKEN"
 | `--json` | Print the full detection and advisory result as JSON. |
 | `--no-advisories` | Skip GitHub advisory checks. |
 | `--no-js` | Skip fetching and scanning Nuxt JavaScript chunks. |
+| `--no-routes` | Skip extracting compiled vue-router routes and i18n locales from JavaScript chunks. |
 | `--no-endpoints` | Skip probing Nuxt public endpoints. |
 | `--no-hosting` | Skip hosting provider detection from response headers. |
 | `--age` | Fetch RDAP domain age metadata. |
 | `--timeout <ms>` | Network timeout. Defaults to `8000`. |
-| `--max-js-requests <count>` | Most Nuxt JavaScript chunks to fetch. Defaults to `4`. Stops early once it has both the Nuxt and Vue versions. |
+| `--max-js-requests <count>` | Most Nuxt JavaScript chunks to fetch. Defaults to `4`. Stops early once it has the Nuxt and Vue versions and (unless `--no-routes` is set) the route table. |
 | `--github-token <token>` | GitHub token for advisory API requests. Defaults to `GITHUB_TOKEN`. |
 | `--user-agent <agent>` | User-Agent for requests to the target site. |
 
@@ -100,6 +102,7 @@ const advisories = await checkAdvisories(detected)
 
 - `packages`: detected dependency versions. `checkAdvisories()` reads these.
 - `modules`: Nuxt module fingerprints, each with a `certainty` of `confirmed`, `inferred` or `possible`.
+- `routes`: compiled vue-router route templates (`templates`, `baseUrl`, `recordCount`, `truncated`) and inferred `@nuxtjs/i18n` locale layout (`locales: { codes, defaultLocale, strategy }`), when present in the scanned JavaScript chunks.
 - `hosting.provider`: the edge, CDN or platform named by the response headers.
 - `hosting.domainAge`: registrar, creation date and age from RDAP, when you pass `domainAge: true`.
 
@@ -134,11 +137,14 @@ A crawler already has each page's HTML and its `/_nuxt/` assets. Hand them to th
 
 ```ts
 import { officialNuxtModuleDetectors } from 'which-nuxt/modules/official'
-import { scanHtml, scanJs } from 'which-nuxt/scanners'
+import { scanHtml, scanJs, scanRoutes } from 'which-nuxt/scanners'
 
 const page = scanHtml(html, url, { moduleDetectors: officialNuxtModuleDetectors })
 const entry = scanJs(entryChunk, { moduleDetectors: officialNuxtModuleDetectors })
+const routes = await scanRoutes(entryChunk)
 ```
+
+`scanRoutes()` lazily loads `acorn` on first call so crawlers that only use `scanHtml` or `scanJs` pay no parser startup cost. `which-nuxt/scanners` also exports `readRouteParams`, `readNuxtBaseUrl` and `ROUTE_TABLE_PARSER_VERSION`.
 
 ### Cache
 
@@ -182,7 +188,7 @@ Every mapping reads public fingerprints, so a site can hide or fake any of them.
 | [Vuetify](https://github.com/vuetifyjs/nuxt-module) | `vuetify-nuxt-module` | `<style id="vuetify-theme-stylesheet">` injected by Vuetify (inferred). | None. |
 | [Nuxt Color Mode](https://github.com/nuxt-modules/color-mode) | `@nuxtjs/color-mode` | Inline `window.__NUXT_COLOR_MODE__` script, JS fingerprint `__NUXT_COLOR_MODE__`. | None. |
 | [Nuxt Content](https://github.com/nuxt/content) | `@nuxt/content` | `/__nuxt_content/content/sql_dump.txt` (v3), `/api/_content/cache.json` (v2), JS fingerprints such as `/__nuxt_content/`, `queryCollection` and `/api/_content/`. | None. |
-| [Nuxt i18n](https://github.com/nuxt-modules/i18n) | `@nuxtjs/i18n` | `i18n_redirected` cookie (inferred). Generic `hreflang` alternates are not treated as a module signal. | None. |
+| [Nuxt i18n](https://github.com/nuxt-modules/i18n) | `@nuxtjs/i18n` | Compiled route-table `___<locale>` suffixes (confirmed), `i18n_redirected` cookie (inferred). Generic `hreflang` alternates are not treated as a module signal. | None. |
 | [Nuxt Security](https://github.com/Baroshem/nuxt-security) | `nuxt-security` | Default security header set such as `X-XSS-Protection: 0`, `Origin-Agent-Cluster: ?1` and `X-Permitted-Cross-Domain-Policies: none` (inferred), SRI `sha384` hashes on `/_nuxt/` assets. | None. |
 | [Pinia](https://github.com/vuejs/pinia) | `@pinia/nuxt` | `pinia` key in the `__NUXT_DATA__` payload (possible; only when a store has SSR state). | None. |
 
